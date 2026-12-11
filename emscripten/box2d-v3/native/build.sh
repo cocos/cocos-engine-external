@@ -9,16 +9,9 @@ if [[ "$compiler_version" != *" 3.1.17 "* ]]; then
 fi
 
 bridge_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source_dir=$(cd "$bridge_dir/../../../sources/box2d-v3" && pwd)
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
-source_dir="$build_dir/box2d"
-
-git -c advice.detachedHead=false clone --quiet --depth 1 --branch v3.2.0 https://github.com/erincatto/box2d.git "$source_dir"
-expected_commit=178495ba35695aefe9c321e569d2277f06db3b90
-if [[ "$(git -C "$source_dir" rev-parse HEAD)" != "$expected_commit" ]]; then
-    echo "Unexpected Box2D v3.2.0 revision" >&2
-    exit 1
-fi
 
 emcc -std=c17 -O3 -ffp-contract=off -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE \
     -DBOX2D_DISABLE_SIMD -DNDEBUG -I "$source_dir/include" \

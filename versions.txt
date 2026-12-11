@@ -152,4 +152,5 @@ simdutf
     all: v5.3.0
 
 box2d-v3
-    emscripten: v3.2.0 (commit: 178495ba35695aefe9c321e569d2277f06db3b90, Emscripten 3.1.17)
+    source: v3.2.0 (commit: 178495ba35695aefe9c321e569d2277f06db3b90)
+    emscripten: v3.2.0 (Emscripten 3.1.17)
