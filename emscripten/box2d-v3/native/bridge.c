@@ -464,17 +464,43 @@ static void addHit(World* world, Handle shape, b2Vec2 point, b2Vec2 normal, floa
     world->hits[world->hitCount++] = (QueryHit){shape, point, normal, fraction};
 }
 
+// Values match Cocos ERaycast2DType. AllClosest is grouped by Collider2D by the caller.
+enum { CAST_CLOSEST = 0, CAST_ANY = 1, CAST_ALL = 3 };
+
+typedef struct
+{
+    World* world;
+    int mode;
+} CastContext;
+
 static float castCallback(b2ShapeId id, b2Pos point, b2Vec2 normal, float fraction, void* context)
 {
-    // Both casts ignore initial overlaps, which Box2D can report at fraction zero.
-    if (fraction > 0)
+    CastContext* cast = context;
+    World* world = cast->world;
+    Handle shape = shapeHandle(id);
+    // Initial overlaps and shapes with no engine handle must not terminate or unclip a cast.
+    if (!shape || fraction <= 0)
     {
-        addHit(context, shapeHandle(id), point, normal, fraction);
+        return -1;
     }
-    return 1;
+    if (cast->mode == CAST_CLOSEST && world->hitCount)
+    {
+        QueryHit* hit = world->hits;
+        if (fraction < hit->fraction)
+        {
+            *hit = (QueryHit){shape, point, normal, fraction};
+        }
+        return hit->fraction;
+    }
+    addHit(world, shape, point, normal, fraction);
+    if (cast->mode == CAST_ANY)
+    {
+        return 0;
+    }
+    return cast->mode == CAST_CLOSEST ? fraction : 1;
 }
 
-EXPORT void b2v3_worldRay(Handle handle, float x, float y, float dx, float dy, uint32_t mask)
+EXPORT void b2v3_worldRayWithMode(Handle handle, float x, float y, float dx, float dy, uint32_t mask, int mode)
 {
     World* world = getObject(handle, WORLD_HANDLE);
     if (!world)
@@ -483,11 +509,18 @@ EXPORT void b2v3_worldRay(Handle handle, float x, float y, float dx, float dy, u
     }
     world->hitCount = 0;
     const b2QueryFilter filter = {.categoryBits = queryCategory, .maskBits = mask};
-    b2World_CastRay(world->id, (b2Pos){x, y}, (b2Vec2){dx, dy}, filter, castCallback, world);
+    CastContext cast = {world, mode};
+    b2World_CastRay(world->id, (b2Pos){x, y}, (b2Vec2){dx, dy}, filter, castCallback, &cast);
 }
 
-EXPORT void b2v3_worldShapeCast(Handle handle, const float* points, int pointCount, float radius,
-    float x, float y, float dx, float dy, uint32_t mask)
+// Preserve the original ABI for engines which select results after reading all hits.
+EXPORT void b2v3_worldRay(Handle handle, float x, float y, float dx, float dy, uint32_t mask)
+{
+    b2v3_worldRayWithMode(handle, x, y, dx, dy, mask, CAST_ALL);
+}
+
+EXPORT void b2v3_worldShapeCastWithMode(Handle handle, const float* points, int pointCount, float radius,
+    float x, float y, float dx, float dy, uint32_t mask, int mode)
 {
     World* world = getObject(handle, WORLD_HANDLE);
     if (!world)
@@ -512,7 +545,14 @@ EXPORT void b2v3_worldShapeCast(Handle handle, const float* points, int pointCou
     }
     b2ShapeProxy proxy = b2MakeProxy(vertices, pointCount, radius);
     const b2QueryFilter filter = {.categoryBits = queryCategory, .maskBits = mask};
-    b2World_CastShape(world->id, (b2Pos){x, y}, &proxy, (b2Vec2){dx, dy}, filter, castCallback, world);
+    CastContext cast = {world, mode};
+    b2World_CastShape(world->id, (b2Pos){x, y}, &proxy, (b2Vec2){dx, dy}, filter, castCallback, &cast);
+}
+
+EXPORT void b2v3_worldShapeCast(Handle handle, const float* points, int pointCount, float radius,
+    float x, float y, float dx, float dy, uint32_t mask)
+{
+    b2v3_worldShapeCastWithMode(handle, points, pointCount, radius, x, y, dx, dy, mask, CAST_ALL);
 }
 
 typedef struct
