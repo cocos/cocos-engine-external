@@ -1,22 +1,7 @@
 // Run with Node.js 18+ using node --test native/query.test.cjs from emscripten/box2d-v3.
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
 const test = require('node:test');
-
-const wasm = new WebAssembly.Module(readFileSync(join(__dirname, '..', 'box2d-v3.wasm')));
-const api = new WebAssembly.Instance(wasm, {
-    env: { emscripten_notify_memory_growth() {} },
-    wasi_snapshot_preview1: {
-        clock_time_get(_clock, _precision, out) {
-            new DataView(api.memory.buffer).setBigUint64(out, process.hrtime.bigint(), true);
-            return 0;
-        },
-        proc_exit(status) { assert.fail(`WASM exited with status ${status}`); },
-        fd_write() { assert.fail('Unexpected diagnostic from Box2D'); },
-    },
-}).exports;
-api._initialize();
+const api = require('./wasm-fixture.cjs');
 
 // Cocos ERaycast2DType values are part of the bridge ABI.
 const CLOSEST = 0, ANY = 1, ALL_CLOSEST = 2, ALL = 3;

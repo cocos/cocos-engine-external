@@ -1653,19 +1653,43 @@ void b2WarmStartJoints_Overflow( b2StepContext* context )
 	b2TracyCZoneEnd( prepare_joints );
 }
 
+static void b2SolveJointRange( b2GraphColor* color, int startIndex, int count, b2StepContext* context, bool useBias,
+                               int workerIndex )
+{
+	b2JointSim* joints = color->jointSims.data;
+
+	B2_ASSERT( 0 <= startIndex && startIndex + count <= color->jointSims.count );
+
+	b2BitSet* jointStateBitSet = &context->world->taskContexts.data[workerIndex].jointStateBitSet;
+
+	for ( int i = startIndex; i < startIndex + count; ++i )
+	{
+		b2JointSim* joint = joints + i;
+		b2SolveJoint( joint, context, useBias );
+
+		if ( useBias && ( joint->forceThreshold < FLT_MAX || joint->torqueThreshold < FLT_MAX ) &&
+			 b2GetBit( jointStateBitSet, joint->jointId ) == false )
+		{
+			float force, torque;
+			b2GetJointReaction( joint, context->inv_h, &force, &torque );
+
+			// Check thresholds. A zero threshold means all awake joints get reported.
+			if ( force >= joint->forceThreshold || torque >= joint->torqueThreshold )
+			{
+				// Flag this joint for processing.
+				b2SetBit( jointStateBitSet, joint->jointId );
+			}
+		}
+	}
+}
+
 void b2SolveJoints_Overflow( b2StepContext* context, bool useBias )
 {
 	b2TracyCZoneNC( solve_joints, "Solve Overflow Joints", b2_colorLemonChiffon, true );
 
-	b2ConstraintGraph* graph = context->graph;
-	b2JointSim* joints = graph->colors[B2_OVERFLOW_INDEX].jointSims.data;
-	int jointCount = graph->colors[B2_OVERFLOW_INDEX].jointSims.count;
-
-	for ( int i = 0; i < jointCount; ++i )
-	{
-		b2JointSim* joint = joints + i;
-		b2SolveJoint( joint, context, useBias );
-	}
+	// Worker 0 solves overflow constraints serially before the regular color stages.
+	b2GraphColor* color = context->graph->colors + B2_OVERFLOW_INDEX;
+	b2SolveJointRange( color, 0, color->jointSims.count, context, useBias, 0 );
 
 	b2TracyCZoneEnd( solve_joints );
 }
@@ -1729,31 +1753,7 @@ void b2SolveJointsTask( b2SolverBlock block, b2StepContext* context, bool useBia
 	b2TracyCZoneNC( solve_joints, "SolveJoints", b2_colorLemonChiffon, true );
 
 	b2GraphColor* color = context->graph->colors + block.colorIndex;
-	b2JointSim* joints = color->jointSims.data;
-
-	B2_ASSERT( 0 <= block.startIndex && block.startIndex + block.count <= color->jointSims.count );
-
-	b2BitSet* jointStateBitSet = &context->world->taskContexts.data[workerIndex].jointStateBitSet;
-
-	for ( int i = block.startIndex; i < block.startIndex + block.count; ++i )
-	{
-		b2JointSim* joint = joints + i;
-		b2SolveJoint( joint, context, useBias );
-
-		if ( useBias && ( joint->forceThreshold < FLT_MAX || joint->torqueThreshold < FLT_MAX ) &&
-			 b2GetBit( jointStateBitSet, joint->jointId ) == false )
-		{
-			float force, torque;
-			b2GetJointReaction( joint, context->inv_h, &force, &torque );
-
-			// Check thresholds. A zero threshold means all awake joints get reported.
-			if ( force >= joint->forceThreshold || torque >= joint->torqueThreshold )
-			{
-				// Flag this joint for processing.
-				b2SetBit( jointStateBitSet, joint->jointId );
-			}
-		}
-	}
+	b2SolveJointRange( color, block.startIndex, block.count, context, useBias, workerIndex );
 
 	b2TracyCZoneEnd( solve_joints );
 }
