@@ -1,6 +1,7 @@
 name: Verify Box2D v3 WASM
 
 on:
+  workflow_dispatch:
   pull_request:
     paths: &build-inputs
       - 'sources/box2d-v3/src/*.c'
