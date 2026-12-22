@@ -110,6 +110,10 @@ declare namespace B2 {
         RayCast(callback: RayCastCallback, point1: Vec2, point2: Vec2): void;
         SetAllowSleeping(flag: boolean): void;
         GetAllowSleeping(): boolean;
+        SetWarmStarting(flag: boolean): void;
+        GetWarmStarting(): boolean;
+        SetContinuousPhysics(flag: boolean): void;
+        GetContinuousPhysics(): boolean;
         SetGravity(gravity: Vec2): void;
         GetGravity(): Vec2;
         IsLocked(): boolean;

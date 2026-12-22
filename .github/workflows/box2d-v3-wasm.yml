@@ -1,0 +1,62 @@
+name: Verify Box2D v3 WASM
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &build-inputs
+      - 'sources/box2d-v3/src/*.c'
+      - 'sources/box2d-v3/**/*.h'
+      - 'sources/box2d-v3/**/*.inl'
+      - 'emscripten/box2d-v3/native/bridge.c'
+      - 'emscripten/box2d-v3/native/build.sh'
+  push:
+    branches: [v4.0.0]
+    paths: *build-inputs
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sources/box2d-v3
+            emscripten/box2d-v3
+
+      - uses: emscripten-core/setup-emsdk@667eb33f24e84e7f362c16d8d7fff0629a73e15e # v15
+        with:
+          # Use a recent SDK manager with Node 22 for node --test, keeping emcc pinned.
+          emsdk-version: '6.0.5'
+          version: '3.1.17'
+
+      - name: Rebuild the module from the shared Box2D sources
+        env:
+          LC_ALL: C
+        run: bash emscripten/box2d-v3/native/build.sh
+
+      - name: Upload the rebuilt module and license
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: box2d-v3-wasm
+          path: |
+            emscripten/box2d-v3/box2d-v3.wasm
+            emscripten/box2d-v3/LICENSE.box2d
+          if-no-files-found: error
+
+      - name: Compare rebuilt files with the committed versions
+        shell: bash
+        run: |
+          for file in emscripten/box2d-v3/{box2d-v3.wasm,LICENSE.box2d}; do
+            if ! git show "HEAD:$file" | cmp - "$file"; then
+              echo "::error file=$file::Extract this run's box2d-v3-wasm artifact into emscripten/box2d-v3/ or rebuild with Emscripten 3.1.17, then commit the updated files."
+              exit 1
+            fi
+          done
+
+      - name: Test the rebuilt module
+        run: node --test emscripten/box2d-v3/native/*.test.cjs
